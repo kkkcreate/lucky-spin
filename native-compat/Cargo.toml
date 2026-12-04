@@ -1,0 +1,25 @@
+[package]
+name = "lucky-spin-compatible"
+version = "3.0.0"
+edition = "2021"
+rust-version = "1.77"
+
+[dependencies]
+native-windows-gui = { version = "=1.0.13", default-features = false, features = ["file-dialog", "listbox", "combobox", "frame", "image-decoder", "extern-canvas"] }
+winapi = { version = "0.3", features = ["winuser", "wingdi", "libloaderapi", "commctrl"] }
+serde = { version = "=1.0.197", features = ["derive"] }
+serde_json = "=1.0.114"
+rand = "=0.8.5"
+uuid = { version = "=1.8.0", features = ["v4"] }
+chrono = { version = "=0.4.38", default-features = false, features = ["clock"] }
+fs2 = "=0.4.3"
+tempfile = "=3.10.1"
+base64 = "=0.22.0"
+image = { version = "=0.24.9", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
