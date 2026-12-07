@@ -22,8 +22,18 @@ fn save_config(store: State<AppState>, config: Value) -> Result<Data, String> {
 #[tauri::command]
 fn draw_prizes(store: State<AppState>, count: usize) -> Result<Value, String> {
     let mut store = store.lock().map_err(|e| e.to_string())?;
-    let (next, results) = model::random_draw(&store.data, count)?;
+    let (next, results) = model::scheduled_draw(&store.data, count, store.data.session_draws, |max| {
+        use rand::Rng;
+        rand::rngs::OsRng.gen_range(0..max)
+    })?;
     store.commit(next)?; Ok(json!({ "state": store.data, "results": results }))
+}
+#[tauri::command]
+fn reset_lottery(store: State<AppState>) -> Result<Data, String> {
+    let mut store = store.lock().map_err(|e| e.to_string())?;
+    let next = model::reset_round(&store.data);
+    store.commit(next)?;
+    Ok(store.data.clone())
 }
 #[tauri::command]
 fn delete_record(store: State<AppState>, record_id: String) -> Result<Data, String> {
@@ -60,20 +70,22 @@ async fn export_history(store: State<'_, AppState>) -> Result<bool, String> {
 fn main() {
     let result = start();
     if let Err(error) = result {
-        rfd::MessageDialog::new().set_title("星曜夺宝无法启动").set_description(format!("{error}\n\n请确认程序所在目录可写，并已安装 Microsoft Edge WebView2 运行时。原数据不会被重置。")).set_level(rfd::MessageLevel::Error).show();
+        rfd::MessageDialog::new().set_title("星曜夺宝无法启动").set_description(format!("{error}\n\n请确认程序所在目录可写，并已安装 Microsoft Edge WebView2 运行时。请保留 data 文件夹以便检查。")).set_level(rfd::MessageLevel::Error).show();
     }
 }
 fn start() -> Result<(), String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let directory = executable.parent().ok_or("无法确定程序目录")?.join("data");
     let legacy = std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("astral-lucky-spin/lottery.json"));
-    let (store, migrated) = Store::open(directory.clone(), legacy)?;
+    let (mut store, migrated) = Store::open(directory.clone(), legacy)?;
+    for p in &mut store.data.config.prizes { if p.reset_stock.is_none() { p.reset_stock = Some(p.stock); } }
+    store.commit(model::reset_round(&store.data))?;
     if migrated {
         rfd::MessageDialog::new().set_title("旧版数据已迁移").set_description("已将旧版奖池和抽奖记录复制到 EXE 旁的 data 文件夹。旧版数据保留。换电脑时请携带 EXE 和整个 data 文件夹。").show();
     }
     tauri::Builder::default()
         .manage(Mutex::new(store))
-        .invoke_handler(tauri::generate_handler![get_state, save_config, draw_prizes, import_pool, export_pool, delete_record, clear_history, export_history])
+        .invoke_handler(tauri::generate_handler![get_state, save_config, draw_prizes, reset_lottery, import_pool, export_pool, delete_record, clear_history, export_history])
         .setup(move |app| {
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title("星曜夺宝 · U 盘便携版").inner_size(1440.0, 940.0).min_inner_size(1060.0, 740.0)

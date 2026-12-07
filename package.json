@@ -1,6 +1,6 @@
 {
   "name": "lucky-spin-rust-tests",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "description": "Rust 程序的可选端到端测试工具，应用构建与运行不依赖 Node.js",
   "scripts": {

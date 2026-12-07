@@ -37,6 +37,8 @@ pub struct Data {
     pub history: Vec<Value>,
     #[serde(default)]
     pub total_draws: u64,
+    #[serde(default, skip_deserializing)]
+    pub session_draws: u64,
 }
 pub fn defaults() -> Data { serde_json::from_str(include_str!("../defaults.json")).expect("内置奖池格式错误") }
 pub fn validate(config: &Config) -> Result<(), String> {
@@ -69,7 +71,7 @@ pub fn normalize(input: Value) -> Result<Config, String> {
     let mut config: Config = serde_json::from_value(input).map_err(|e| format!("奖池格式错误：{e}"))?;
     validate(&config)?;
     config.title = config.title.trim().into();
-    for p in &mut config.prizes { if !["crown", "crystal", "gift", "coin", "star", "feather"].contains(&p.icon.as_str()) { p.icon = gift(); } }
+    for p in &mut config.prizes { if p.reset_stock.is_none() { p.reset_stock = Some(p.stock); } if !["crown", "crystal", "gift", "coin", "star", "feather"].contains(&p.icon.as_str()) { p.icon = gift(); } }
     Ok(config)
 }
 pub fn draw(data: &Data, count: usize, mut random: impl FnMut(u32) -> u32) -> Result<(Data, Vec<Value>), String> {
@@ -140,6 +142,7 @@ pub fn scheduled_draw(data: &Data, count: usize, session: u64, mut random: impl 
         record["sessionDraw"] = number.into();
         results.push(record);
     }
+    next.session_draws = session + count as u64;
     next.history.splice(0..0, results.clone());
     next.history.truncate(10000);
     next.total_draws += count as u64;
@@ -147,6 +150,7 @@ pub fn scheduled_draw(data: &Data, count: usize, session: u64, mut random: impl 
 }
 pub fn reset_round(data: &Data) -> Data {
     let mut next = data.clone();
+    next.session_draws = 0;
     for p in &mut next.config.prizes { p.stock = p.reset_stock.unwrap_or(p.stock); }
     next
 }
@@ -235,7 +239,9 @@ mod tests {
     }
     #[test] fn importing_old_data_keeps_only_pool() {
         let data = defaults(); let config = normalize(serde_json::to_value(&data).unwrap()).unwrap();
-        assert_eq!(config, data.config);
+        let mut expected = data.config;
+        for p in &mut expected.prizes { p.reset_stock = Some(p.stock); }
+        assert_eq!(config, expected);
     }
     #[test] fn reject_invalid_input() {
         let mut data = defaults(); data.config.prizes[0].stock = -2; assert!(validate(&data.config).is_err());

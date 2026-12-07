@@ -3,5 +3,4 @@ dist/
 test-results/
 src-tauri/target/
 src-tauri/gen/
-native-compat/target/
 data/

@@ -36,8 +36,9 @@ async function open(exe, profile) {
   fs.writeFileSync(path.join(first, 'data/lottery.json'), JSON.stringify(defaults()));
   let session = await open(exe, path.join(root, '电脑A配置')); let expected;
   try {
-    const page = session.page;
-    await page.locator('#skip').check();
+    let page = session.page;
+    assert.equal(await page.locator('#skip').count(), 0);
+    assert.equal(await page.locator('svg.hero-crystal').count(), 1);
     await page.locator('#draw-five').click(); await page.locator('#result-confirm').click();
     assert.equal((await page.evaluate(() => window.lottery.state())).history.length, 5);
     await page.locator('#history-open').click();
@@ -59,8 +60,41 @@ async function open(exe, profile) {
   fs.copyFileSync(path.join(first, 'data/lottery.json'), path.join(second, 'data/lottery.json'));
   session = await open(path.join(second, '改名后的抽奖.exe'), path.join(root, '电脑B配置'));
   try {
-    const page = session.page;
+    let page = session.page;
+    expected.sessionDraws = 0;
+    expected.prizes.forEach(p => p.stock = p.resetStock);
     assert.deepEqual(await page.evaluate(() => window.lottery.state()), expected);
+    assert.equal(await page.locator('#draw-total').textContent(), '0');
+    await page.locator('#admin-open').click();
+    const scheduled = defaults(); scheduled.prizes = scheduled.prizes.slice(0,2);
+    Object.assign(scheduled.prizes[0], {stock:2, resetStock:2, weight:0, scheduledDraws:[2,5]});
+    Object.assign(scheduled.prizes[1], {stock:-1, resetStock:-1, scheduledDraws:[]});
+    const ruleFile = path.join(root, 'scheduled.json'); fs.writeFileSync(ruleFile, JSON.stringify(scheduled));
+    await page.locator('#pool-file').setInputFiles(ruleFile);
+    await page.waitForFunction(() => document.querySelectorAll('.admin-row').length === 2);
+    assert.equal(await page.locator('[data-field="scheduledDraws"]').first().inputValue(), '2,5');
+    const picture = await page.evaluate(() => { const c=document.createElement('canvas'); c.width=700;c.height=300;c.getContext('2d').fillRect(0,0,700,300);return c.toDataURL('image/png').split(',')[1]; });
+    await page.locator('[data-image]').first().setInputFiles({name:'prize.png',mimeType:'image/png',buffer:Buffer.from(picture,'base64')});
+    await page.locator('.image-upload img').first().waitFor();
+    await page.locator('button[type="submit"]').click();
+    assert.ok((await page.evaluate(() => window.lottery.state())).prizes[0].image.startsWith('data:image/png;base64,'));
+    await page.locator('#draw-five').click(); await page.locator('#result-confirm').click();
+    let current = await page.evaluate(() => window.lottery.state());
+    assert.deepEqual(current.history.slice(0,5).map(p=>p.id), ['p2','p1','p2','p2','p1']);
+    assert.equal(current.sessionDraws,5); assert.equal(current.prizes[0].stock,0);
+    await page.locator('#admin-open').click(); await page.locator('#reset-open').click(); await page.locator('#reset-confirm').click();
+    await page.waitForFunction(() => !document.querySelector('#reset-dialog').open);
+    current = await page.evaluate(() => window.lottery.state());
+    assert.equal(current.sessionDraws,0); assert.equal(current.prizes[0].stock,2); assert.equal(current.history.length,9);
+    await page.screenshot({path:'test-results/modern-admin.png'});
+    await page.locator('[data-close="admin-dialog"]').click();
+    await page.locator('#draw-five').click(); await page.locator('#result-confirm').click();
+    await session.close();
+    session = await open(path.join(second, '改名后的抽奖.exe'), path.join(root, '电脑B配置')); page = session.page;
+    current = await page.evaluate(() => window.lottery.state());
+    assert.equal(current.sessionDraws,0); assert.equal(current.prizes[0].stock,2); assert.equal(current.history.length,14);
+    assert.equal(await page.locator('#draw-total').textContent(),'0');
+    assert.equal(await page.locator('.prize-row img').count(),1);
     await page.locator('#history-open').click(); await page.locator('#clear-history').click(); await page.locator('#delete-confirm').click();
     await page.waitForFunction(() => document.querySelector('#clear-history').disabled);
     await page.locator('[data-close="history-dialog"]').click();
@@ -71,6 +105,6 @@ async function open(exe, profile) {
     assert.match(await page.locator('#pool-alert-text').textContent(), /奖池为空/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(second, 'data/lottery.json'))).history.length, 0);
     assert.equal(JSON.parse(fs.readFileSync(path.join(first, 'data/lottery.json'))).history.length, 4);
-    console.log('PASS Rust EXE：真实 WebView2 窗口抽奖、删除/清空、导入、空奖池提示、磁盘保存；移动并重命名 EXE、切换用户目录后完整保留数据');
+    console.log('PASS 现代版：真实 WebView2 五连抽、指定次数、图片上传展示、重置、重启库存恢复和计数归零、删除清空、导入、空奖池提示、便携目录移动');
   } finally { await session.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
