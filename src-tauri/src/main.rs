@@ -88,7 +88,7 @@ fn start() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![get_state, save_config, draw_prizes, reset_lottery, import_pool, export_pool, delete_record, clear_history, export_history])
         .setup(move |app| {
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-                .title("星曜夺宝 · U 盘便携版").inner_size(1440.0, 940.0).min_inner_size(1060.0, 740.0)
+                .title("星曜夺宝").inner_size(1440.0, 940.0).min_inner_size(1060.0, 740.0)
                 .data_directory(directory.join(".webview")).disable_drag_drop_handler()
                 .on_navigation(|url| matches!(url.scheme(), "tauri" | "http" | "https") && matches!(url.host_str(), Some("tauri.localhost") | Some("localhost")))
                 .build()?;
