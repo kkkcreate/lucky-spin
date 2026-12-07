@@ -21,7 +21,7 @@ function render() {
   $('title').textContent = state.title; document.title = state.title;
   $('draw-total').textContent = (state.sessionDraws ?? 0).toLocaleString();
   $('pool-count').textContent = String(state.prizes.length).padStart(2, '0');
-  $('prize-list').innerHTML = state.prizes.map(p => `<div class="prize-row ${p.rarity}">${icon(p)}<div><strong>${escapeHtml(p.name)}</strong><small>${labels[p.rarity]}</small></div></div>`).join('');
+  $('prize-list').innerHTML = state.prizes.map(p => `<div class="prize-row ${p.rarity}">${icon(p)}<div><strong>${escapeHtml(p.name)}</strong></div></div>`).join('');
   const notice = poolNotice();
   $('pool-notice').hidden = !notice;
   $('pool-notice-text').textContent = notice;
@@ -53,7 +53,7 @@ async function startDraw(count) {
     await new Promise(resolve => setTimeout(resolve, 2600));
     document.body.classList.remove('drawing');
     render();
-    $('result-cards').innerHTML = response.results.map((p, i) => `<article class="reward-card ${p.rarity}" style="animation-delay:${i * .28}s"><span class="rarity-label">${labels[p.rarity]}</span>${icon(p)}<strong>${escapeHtml(p.name)}</strong><small>× 1</small></article>`).join('');
+    $('result-cards').innerHTML = response.results.map((p, i) => `<article class="reward-card ${p.rarity}" style="animation-delay:${i * .28}s">${icon(p)}<strong>${escapeHtml(p.name)}</strong><small>× 1</small></article>`).join('');
     $('result-dialog').showModal();
     $('result-confirm').disabled = true;
     await new Promise(resolve => setTimeout(resolve, (count - 1) * 280 + 650));
