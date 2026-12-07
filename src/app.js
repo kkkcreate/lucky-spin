@@ -21,7 +21,7 @@ function render() {
   $('title').textContent = state.title; document.title = state.title;
   $('draw-total').textContent = (state.sessionDraws ?? 0).toLocaleString();
   $('pool-count').textContent = String(state.prizes.length).padStart(2, '0');
-  $('prize-list').innerHTML = state.prizes.map(p => `<div class="prize-row ${p.rarity}">${icon(p)}<div><strong>${escapeHtml(p.name)}</strong><small>${labels[p.rarity]} · ${p.stock === 0 ? '已抽完' : p.weight === 0 && !p.scheduledDraws?.length ? '暂停发放' : p.stock === -1 ? '不限量' : '剩余 ' + p.stock + ' 份'}</small></div></div>`).join('');
+  $('prize-list').innerHTML = state.prizes.map(p => `<div class="prize-row ${p.rarity}">${icon(p)}<div><strong>${escapeHtml(p.name)}</strong><small>${labels[p.rarity]}</small></div></div>`).join('');
   const notice = poolNotice();
   $('pool-notice').hidden = !notice;
   $('pool-notice-text').textContent = notice;
