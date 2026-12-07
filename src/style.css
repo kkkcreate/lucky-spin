@@ -13,3 +13,5 @@ dialog{color:#dce7f7;border:1px solid #6687ac55;padding:0;background:#101c2e}dia
 .admin-row>label:nth-child(6){grid-column:2 / 4;grid-row:2}.admin-row>label:nth-child(7){grid-column:4 / 6;grid-row:2}
 .admin-row>.delete{grid-column:6;grid-row:1}.admin-row>.remove-image{grid-column:1;grid-row:2;font-size:10px;padding:6px}
 #reset-error{color:#f0a3aa}.admin-bottom{z-index:2}
+
+.pool-panel[hidden]{display:none}.pool-toggle{display:inline-flex;align-items:center;gap:9px}.switch-track{width:30px;height:17px;border-radius:10px;background:#33465f;position:relative;transition:background .2s}.switch-track:after{content:'';position:absolute;width:11px;height:11px;top:3px;left:3px;border-radius:50%;background:#c6d4e4;transition:transform .2s}.pool-toggle[aria-checked="true"] .switch-track{background:#987b45}.pool-toggle[aria-checked="true"] .switch-track:after{transform:translateX(13px);background:#fff0cd}main.pool-hidden{grid-template-columns:220px minmax(400px,1fr) 220px}@media(max-width:1200px){main.pool-hidden{grid-template-columns:180px minmax(350px,1fr) 180px}.header-actions{gap:7px}.header-actions .quiet{padding:9px 11px}}

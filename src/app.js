@@ -62,6 +62,12 @@ async function startDraw(count) {
   } catch (e) { toast(e.message.replace(/^Error invoking remote method '[^']+': Error: /, '')); lock(false); }
   finally { document.body.classList.remove('drawing'); $('stage-text').textContent = '心之所向 · 皆有回响'; }
 }
+$('pool-toggle').onclick = () => {
+  const visible = $('pool-panel').hidden;
+  $('pool-panel').hidden = !visible;
+  $('pool-toggle').setAttribute('aria-checked', String(visible));
+  $('main-stage').classList.toggle('pool-hidden', !visible);
+};
 $('draw-one').onclick = () => startDraw(1);
 $('draw-five').onclick = () => startDraw(5);
 $('result-confirm').onclick = () => { $('result-dialog').close(); lock(false); $('draw-one').focus(); };

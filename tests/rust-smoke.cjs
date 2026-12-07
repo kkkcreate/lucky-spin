@@ -22,7 +22,7 @@ async function open(exe, profile) {
     let page;
     for (let i = 0; i < 80; i++) { page = browser.contexts()[0]?.pages()[0]; if (page) break; await delay(100); }
     if (!page) throw Error('未找到 Rust 应用窗口');
-    await page.waitForSelector('.prize-row');
+    await page.waitForSelector('.prize-row', {state:'attached'});
     return { page, close: async () => { await browser.close(); child.kill(); await delay(600); } };
   } catch (error) { if (browser) await browser.close(); child.kill(); throw error; }
 }
@@ -37,6 +37,12 @@ async function open(exe, profile) {
   let session = await open(exe, path.join(root, '电脑A配置')); let expected;
   try {
     let page = session.page;
+    assert.equal(await page.locator('#pool-panel').isVisible(), false);
+    assert.equal(await page.locator('#pool-toggle').getAttribute('aria-checked'), 'false');
+    await page.locator('#pool-toggle').click();
+    assert.equal(await page.locator('#pool-panel').isVisible(), true);
+    await page.locator('#pool-toggle').click();
+    assert.equal(await page.locator('#pool-panel').isVisible(), false);
     assert.equal(await page.locator('#skip').count(), 0);
     assert.equal(await page.locator('svg.hero-crystal').count(), 1);
     await page.locator('#draw-five').click(); await page.locator('#result-confirm').click();
