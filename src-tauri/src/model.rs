@@ -14,6 +14,10 @@ pub struct Prize {
     pub rarity: String,
     pub weight: u32,
     pub stock: i64,
+    #[serde(default, rename = "resetStock")]
+    pub reset_stock: Option<i64>,
+    #[serde(default, rename = "scheduledDraws")]
+    pub scheduled_draws: Vec<u64>,
     #[serde(default)]
     pub image: String,
     #[serde(default = "gift")]
@@ -39,7 +43,14 @@ pub fn validate(config: &Config) -> Result<(), String> {
     if config.title.trim().is_empty() || config.title.chars().count() > 20 { return Err("活动名称须为 1–20 个字符".into()); }
     if config.prizes.len() > 30 { return Err("最多设置 30 个奖品".into()); }
     let mut ids = HashSet::new();
+    let mut scheduled = HashSet::new();
     for p in &config.prizes {
+        let baseline = p.reset_stock.unwrap_or(p.stock);
+        if baseline < -1 || baseline > 1000000 { return Err("重置库存须为 -1 到 1000000".into()); }
+        if baseline >= 0 && p.scheduled_draws.len() as i64 > baseline { return Err(format!("{}：重置库存不足以覆盖指定次数", p.name)); }
+        for &n in &p.scheduled_draws {
+            if n == 0 || n > 1000000 || !scheduled.insert(n) { return Err("指定次数须为 1 到 1000000，且所有奖品之间不能重复".into()); }
+        }
         if p.id.is_empty() || !ids.insert(&p.id) { return Err("奖品编号重复或无效".into()); }
         if p.name.trim().is_empty() || p.name.chars().count() > 30 { return Err("奖品名称须为 1–30 个字符".into()); }
         if p.weight > 100000 || p.stock < -1 || p.stock > 1000000 { return Err("权重或库存超出范围".into()); }
@@ -90,9 +101,124 @@ pub fn random_draw(data: &Data, count: usize) -> Result<(Data, Vec<Value>), Stri
     draw(data, count, |max| rng.gen_range(0..max))
 }
 
+// 本次次数仅由界面保存在内存中，重启不读取历史累计次数。
+pub fn scheduled_draw(data: &Data, count: usize, session: u64, mut random: impl FnMut(u32) -> u32) -> Result<(Data, Vec<Value>), String> {
+    if count != 1 && count != 5 { return Err("仅支持单抽或五连抽".into()); }
+    validate(&data.config)?;
+    if data.config.prizes.is_empty() { return Err("奖池为空，请先添加奖品".into()); }
+    let mut next = data.clone();
+    let mut results = Vec::new();
+    for offset in 1..=count {
+        let number = session.checked_add(offset as u64).ok_or("抽奖次数超出范围")?;
+        // 预留未触发规则的库存；整批完成后才提交，避免五连抽部分扣减。
+        for p in &next.config.prizes {
+            let reserved = p.scheduled_draws.iter().filter(|&&n| n >= number).count() as i64;
+            if p.stock >= 0 && p.stock < reserved {
+                return Err(format!("{}：剩余库存不足以满足指定次数，请补充库存或重置", p.name));
+            }
+        }
+        let chosen = if let Some(i) = next.config.prizes.iter().position(|p| p.scheduled_draws.contains(&number)) { i } else {
+            let weights: Vec<u32> = next.config.prizes.iter().map(|p| {
+                let reserved = p.scheduled_draws.iter().filter(|&&n| n > number).count() as i64;
+                if p.stock == -1 || p.stock > reserved { p.weight } else { 0 }
+            }).collect();
+            let total: u32 = weights.iter().sum();
+            if total == 0 { return Err(format!("第 {} 次没有可随机抽取的库存（指定奖品库存已预留），请补充奖品", number)); }
+            let mut ticket = random(total);
+            let mut chosen = None;
+            for (i, weight) in weights.iter().enumerate() {
+                if ticket < *weight { chosen = Some(i); break; }
+                ticket -= weight;
+            }
+            chosen.ok_or("随机数超出范围")?
+        };
+        let p = &mut next.config.prizes[chosen];
+        if p.stock > 0 { p.stock -= 1; }
+        let mut record = serde_json::to_value(p).map_err(|e| e.to_string())?;
+        record["recordId"] = new_id().into();
+        record["time"] = chrono::Utc::now().to_rfc3339().into();
+        record["sessionDraw"] = number.into();
+        results.push(record);
+    }
+    next.history.splice(0..0, results.clone());
+    next.history.truncate(10000);
+    next.total_draws += count as u64;
+    Ok((next, results))
+}
+pub fn reset_round(data: &Data) -> Data {
+    let mut next = data.clone();
+    for p in &mut next.config.prizes { p.stock = p.reset_stock.unwrap_or(p.stock); }
+    next
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn scheduled_pool() -> Data {
+        let mut d = defaults();
+        d.config.prizes.truncate(2);
+        d.config.prizes[0].stock = 2;
+        d.config.prizes[0].reset_stock = Some(2);
+        d.config.prizes[0].scheduled_draws = vec![2, 5];
+        d.config.prizes[0].weight = 0;
+        d.config.prizes[1].stock = -1;
+        d
+    }
+    #[test] fn scheduled_five_and_reservation() {
+        let mut d = scheduled_pool();
+        d.config.prizes[0].weight = 100000;
+        let (next, r) = scheduled_draw(&d, 5, 0, |_| 0).unwrap();
+        assert_eq!(r.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["p2", "p1", "p2", "p2", "p1"]);
+        assert_eq!(next.config.prizes[0].stock, 0);
+        assert_eq!(r[4]["sessionDraw"], 5);
+    }
+    #[test] fn single_then_five_crosses_rules() {
+        let d = scheduled_pool();
+        let (d, _) = scheduled_draw(&d, 1, 0, |_| 0).unwrap();
+        let (_, r) = scheduled_draw(&d, 5, 1, |_| 0).unwrap();
+        assert_eq!(r[0]["id"], "p1");
+        assert_eq!(r[3]["id"], "p1");
+        assert_eq!(r[4]["sessionDraw"], 6);
+    }
+    #[test] fn scheduled_failure_is_atomic() {
+        let mut d = scheduled_pool();
+        d.config.prizes[1].stock = 2;
+        let original = d.clone();
+        assert!(scheduled_draw(&d, 5, 0, |_| 0).is_err());
+        assert_eq!(d, original);
+        d.config.prizes[0].stock = 1;
+        assert!(scheduled_draw(&d, 1, 0, |_| 0).is_err());
+    }
+    #[test] fn rejects_duplicate_zero_and_insufficient_baseline() {
+        let mut d = scheduled_pool();
+        d.config.prizes[1].scheduled_draws = vec![2];
+        assert!(validate(&d.config).is_err());
+        d.config.prizes[1].scheduled_draws = vec![0];
+        assert!(validate(&d.config).is_err());
+        d.config.prizes[1].scheduled_draws.clear();
+        d.config.prizes[0].reset_stock = Some(1);
+        assert!(validate(&d.config).is_err());
+    }
+    #[test] fn reset_and_restart_ignore_historical_count() {
+        let d = scheduled_pool();
+        let (used, _) = scheduled_draw(&d, 5, 0, |_| 0).unwrap();
+        let loaded: Data = serde_json::from_value(serde_json::to_value(&used).unwrap()).unwrap();
+        let reset = reset_round(&loaded);
+        assert_eq!(reset.config.prizes, d.config.prizes);
+        assert_eq!(reset.history, used.history);
+        assert_eq!(reset.total_draws, 5);
+        let (_, r) = scheduled_draw(&reset, 5, 0, |_| 0).unwrap();
+        assert_eq!(r[0]["sessionDraw"], 1);
+        assert_eq!(r[1]["id"], "p1");
+    }
+    #[test] fn unlimited_scheduled_and_old_pool() {
+        let mut d = scheduled_pool();
+        d.config.prizes[0].stock = -1;
+        d.config.prizes[0].reset_stock = Some(-1);
+        let (next, _) = scheduled_draw(&d, 5, 0, |_| 0).unwrap();
+        assert_eq!(next.config.prizes[0].stock, -1);
+        assert_eq!(reset_round(&defaults()).config, defaults().config);
+    }
     #[test] fn draw_and_stock() {
         let data = defaults(); let (next, results) = draw(&data, 5, |_| 0).unwrap();
         assert_eq!(results.len(), 5); assert_eq!(next.config.prizes[0].stock, 5);

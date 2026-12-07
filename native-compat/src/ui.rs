@@ -14,7 +14,7 @@ use std::{
     time::Instant,
 };
 use winapi::um::winuser::*;
-const TITLES: [&str; 19] = [
+const TITLES: [&str; 20] = [
     "抽一次",
     "连续抽 5 次",
     "奖品管理",
@@ -34,6 +34,7 @@ const TITLES: [&str; 19] = [
     "关闭",
     "上一页",
     "下一页",
+    "重置",
 ];
 struct App {
     main: nwg::Window,
@@ -60,6 +61,7 @@ struct App {
     angular_speed: Cell<f64>,
     last_frame: Cell<Instant>,
     page: Cell<usize>,
+    session_draws: Cell<u64>,
 }
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -86,7 +88,13 @@ fn input(win: &nwg::Window, x: i32, y: i32, w: i32) -> Result<nwg::TextInput, St
     Ok(c)
 }
 impl App {
-    fn build(store: Store) -> Result<Self, String> {
+    fn build(mut store: Store) -> Result<Self, String> {
+        for p in &mut store.data.config.prizes {
+            if p.reset_stock.is_none() {
+                p.reset_stock = Some(p.stock);
+            }
+        }
+        store.commit(model::reset_round(&store.data))?;
         let mut main = nwg::Window::default();
         nwg::Window::builder()
             .title("星曜夺宝 · Win7 原生兼容版")
@@ -109,8 +117,8 @@ impl App {
         let mut admin = nwg::Window::default();
         nwg::Window::builder()
             .title("奖品管理")
-            .size((900, 580))
-            .position((170, 90))
+            .size((900, 650))
+            .position((170, 30))
             .flags(nwg::WindowFlags::WINDOW)
             .build(&mut admin)
             .map_err(err)?;
@@ -134,16 +142,17 @@ impl App {
                 6 => (&admin, 155, 480, 120, 32),
                 7 => (&admin, 350, 365, 145, 32),
                 8 => (&admin, 510, 365, 145, 32),
-                9 => (&admin, 20, 530, 120, 32),
-                10 => (&admin, 155, 530, 120, 32),
-                11 => (&admin, 620, 530, 125, 32),
-                12 => (&admin, 760, 530, 120, 32),
+                9 => (&admin, 20, 605, 120, 32),
+                10 => (&admin, 155, 605, 120, 32),
+                11 => (&admin, 620, 605, 125, 32),
+                12 => (&admin, 760, 605, 120, 32),
                 13 => (&history, 20, 530, 150, 32),
                 14 => (&history, 190, 530, 130, 32),
                 15 => (&history, 340, 530, 130, 32),
                 16 => (&history, 750, 530, 130, 32),
                 17 => (&main, 671, 516, 75, 26),
-                _ => (&main, 931, 516, 75, 26),
+                18 => (&main, 931, 516, 75, 26),
+                _ => (&admin, 350, 605, 180, 32),
             };
             let mut b = nwg::Button::default();
             nwg::Button::builder()
@@ -222,28 +231,29 @@ impl App {
             .build(&mut image_preview)
             .map_err(err)?;
         let labels = vec![
+            label(
+                &admin,
+                "指定中奖次数（如 3,10,15；留空为随机）",
+                350,
+                415,
+                530,
+            )?,
+            label(&admin, "重置库存（-1 不限量）", 350, 480, 400)?,
+            label(
+                &admin,
+                "指定规则优先于权重；每次启动从第 1 抽开始。",
+                350,
+                545,
+                530,
+            )?,
             label(&admin, "活动名称", 20, 22, 100)?,
             label(&admin, "奖品列表", 20, 75, 250)?,
             label(&admin, "奖品名称", 350, 90, 140)?,
             label(&admin, "奖品描述", 350, 155, 140)?,
-            label(&admin, "中奖权重（0 暂停）", 350, 220, 200)?,
+            label(&admin, "随机权重（0 不参与）", 350, 220, 200)?,
             label(&admin, "库存（-1 不限量）", 610, 220, 240)?,
             label(&admin, "奖品品质", 350, 285, 120)?,
             label(&admin, "PNG / JPG / WebP · 最大 2 MB", 350, 324, 380)?,
-            label(
-                &admin,
-                "切换奖品时自动暂存编辑，点击“保存设置”才生效。",
-                350,
-                420,
-                530,
-            )?,
-            label(
-                &admin,
-                "导入会替换编辑中的奖池；取消则保留原配置。",
-                350,
-                453,
-                530,
-            )?,
             label(
                 &history,
                 "最近 200 条记录；导出包含全部保留记录。删除记录不会返还库存。",
@@ -258,6 +268,8 @@ impl App {
             input(&admin, 350, 182, 520)?,
             input(&admin, 350, 247, 230)?,
             input(&admin, 610, 247, 260)?,
+            input(&admin, 350, 442, 520)?,
+            input(&admin, 350, 507, 520)?,
         ];
         let mut rarity = nwg::ComboBox::default();
         nwg::ComboBox::builder()
@@ -312,6 +324,7 @@ impl App {
             angular_speed: Cell::new(0.65),
             last_frame: Cell::new(Instant::now()),
             page: Cell::new(0),
+            session_draws: Cell::new(0),
         })
     }
     fn redraw(&self) {
@@ -395,6 +408,12 @@ impl App {
                 p.detail.clone(),
                 p.weight.to_string(),
                 p.stock.to_string(),
+                p.scheduled_draws
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+                p.reset_stock.unwrap_or(p.stock).to_string(),
             ]) {
                 f.set_text(&s);
             }
@@ -432,6 +451,23 @@ impl App {
                 .text()
                 .parse()
                 .map_err(|_| "库存必须为整数")?;
+            p.reset_stock = Some(
+                self.fields[5]
+                    .text()
+                    .parse()
+                    .map_err(|_| "重置库存必须为整数")?,
+            );
+            p.scheduled_draws = self.fields[4]
+                .text()
+                .split(|c: char| {
+                    c == ',' || c == '，' || c == ';' || c == '；' || c.is_whitespace()
+                })
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    s.parse::<u64>()
+                        .map_err(|_| "指定次数必须为正整数，以逗号分隔")
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             p.rarity = ["legendary", "epic", "rare", "normal"]
                 [self.rarity.selection().unwrap_or(2)]
             .into();
@@ -496,8 +532,12 @@ impl App {
                     return Ok(());
                 }
                 let (next, result) =
-                    model::random_draw(&self.store.borrow().data, if id == 0 { 1 } else { 5 })?;
+                    model::scheduled_draw(&self.store.borrow().data, if id == 0 { 1 } else { 5 }, self.session_draws.get(), |max| {
+                        use rand::Rng;
+                        rand::rngs::OsRng.gen_range(0..max)
+                    })?;
                 self.store.borrow_mut().commit(next)?;
+                self.session_draws.set(self.session_draws.get() + result.len() as u64);
                 *self.pending.borrow_mut() = result;
                 self.started.set(Some(Instant::now()));
                 for i in [0, 1, 2, 3] {
@@ -537,6 +577,8 @@ impl App {
                     rarity: "rare".into(),
                     weight: 10,
                     stock: -1,
+                    reset_stock: Some(-1),
+                    scheduled_draws: vec![],
                     image: String::new(),
                     icon: "gift".into(),
                 });
@@ -594,7 +636,8 @@ impl App {
                     let text = fs::read_to_string(file).map_err(err)?;
                     let data =
                         serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(err)?;
-                    let cfg = model::normalize(data)?;
+                    let mut cfg = model::normalize(data)?;
+                    for p in &mut cfg.prizes { if p.reset_stock.is_none() { p.reset_stock = Some(p.stock); } }
                     self.title.set_text(&cfg.title);
                     *self.draft.borrow_mut() = cfg;
                     self.selected.set(None);
@@ -701,6 +744,20 @@ impl App {
                 self.update_pages();
                 self.redraw();
             }
+            19 => {
+                if nwg::modal_message(&self.admin, &nwg::MessageParams {
+                    title: "重置本轮抽奖",
+                    content: "恢复已保存设置中的重置库存，并将本次抽奖次数归零。记录保留，未保存的编辑会丢弃。确定继续？",
+                    buttons: nwg::MessageButtons::YesNo,
+                    icons: nwg::MessageIcons::Warning,
+                }) == nwg::MessageChoice::Yes {
+                    let next = model::reset_round(&self.store.borrow().data);
+                    self.store.borrow_mut().commit(next)?;
+                    self.session_draws.set(0);
+                    self.open_admin();
+                    self.redraw();
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -761,6 +818,7 @@ impl App {
             paint::draw(
                 self.canvas.handle.hwnd().unwrap(),
                 &self.store.borrow().data,
+                self.session_draws.get(),
                 if result { Some(&pending) } else { None },
                 phase,
                 reveal,

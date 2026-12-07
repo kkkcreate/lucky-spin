@@ -382,7 +382,7 @@ unsafe fn tile(dc: HDC, p: &Prize, x: i32, y: i32, cache: &mut Pictures) {
     text(dc, &p.name, x + 8, y + 77, 145, 14, WHITE, true);
     let stock = if p.stock == 0 {
         "已抽完".into()
-    } else if p.weight == 0 {
+    } else if p.weight == 0 && p.scheduled_draws.is_empty() {
         "暂停发放".into()
     } else if p.stock < 0 {
         "不限量".into()
@@ -484,6 +484,7 @@ unsafe fn crystal(dc: HDC, angle: f64) {
 pub unsafe fn draw(
     hwnd: HWND,
     data: &Data,
+    session_draws: u64,
     results: Option<&[Value]>,
     phase: f64,
     reveal: usize,
@@ -597,10 +598,10 @@ pub unsafe fn draw(
         text(dc, "开启属于你的高光时刻", 36, 264, 240, 12, MUTED, false);
         line(dc, 36, 306, 190, 306, rgb(82, 79, 74), 1);
         sparkle(dc, 196, 306, 4, GOLD);
-        text(dc, "累计抽奖", 36, 346, 180, 12, MUTED, false);
+        text(dc, "本次抽奖", 36, 346, 180, 12, MUTED, false);
         text(
             dc,
-            &format!("{:03}", data.total_draws),
+            &format!("{:03}", session_draws),
             34,
             367,
             190,
